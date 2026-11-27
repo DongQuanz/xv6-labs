@@ -1,0 +1,57 @@
+Task 1 – RISC-V Assembly
+
+Question 1
+
+Trong RISC-V, tám đối số nguyên hoặc con trỏ đầu tiên của một hàm được truyền qua các thanh ghi a0 đến a7. Nếu số lượng đối số vượt quá số thanh ghi có thể sử dụng, các đối số còn lại sẽ được truyền qua stack.
+
+Trong lời gọi printf ở hàm main, thanh ghi a0 chứa địa chỉ của chuỗi định dạng, a1 chứa kết quả của biểu thức f(8) + 1 là 12 và a2 chứa giá trị 13. Có thể thấy điều này qua hai lệnh li a2,13 tại địa chỉ 0x2c và li a1,12 tại địa chỉ 0x2e.
+
+Question 2
+
+Trong mã assembly của main, không có lệnh gọi đến hàm f hay hàm g. Nguyên nhân là compiler đã thực hiện tối ưu hóa bằng cách đưa nội dung của các hàm vào vị trí gọi (function inlining), sau đó tính trước giá trị của biểu thức (constant folding). Do đó, thay vì gọi f(8) rồi cộng thêm 1, chương trình chỉ cần nạp trực tiếp giá trị 12 vào thanh ghi a1.
+
+Tương tự, trong mã assembly của f cũng không có lệnh gọi đến g. Phép cộng trong hàm g được thực hiện trực tiếp bằng lệnh addiw a0,a0,3 tại địa chỉ 0x1a.
+
+Mặc dù mã assembly của hai hàm f và g vẫn tồn tại trong chương trình đã biên dịch, chúng không được gọi từ main trong bản build này.
+
+Question 3
+
+Hàm printf nằm tại địa chỉ 0x746. Địa chỉ này được xác định từ nhãn 0000000000000746 <printf> trong file user/call.asm.
+
+Ngoài ra, tại địa chỉ 0x38 trong hàm main có lệnh jal 746 <printf>, thực hiện việc gọi hàm printf.
+
+Question 4
+
+Giá trị của thanh ghi ra ngay sau khi thực hiện lệnh gọi printf là 0x3c.
+
+Trong bản build hiện tại, compiler và linker sinh ra lệnh jal tại địa chỉ 0x38 thay vì jalr như đề bài mô tả. Lệnh này có kích thước 4 byte nên địa chỉ trở về được lưu vào ra là 0x38 + 4 = 0x3c.
+
+Đây cũng là địa chỉ của lệnh li a0,0, dùng để chuẩn bị đối số cho lời gọi exit(0) sau khi printf thực thi xong.
+
+Question 5
+
+Kết quả khi chạy đoạn chương trình trên xv6 là:
+
+HE110 World
+
+Giá trị 57616 trong hệ thập phân tương ứng với 0xE110 trong hệ thập lục phân. Do thư viện printf của xv6 sử dụng các chữ số hex viết hoa nên %x in ra E110.
+
+Với biến i = 0x00646c72, do RISC-V trong xv6 sử dụng little-endian, các byte của biến được lưu trong bộ nhớ theo thứ tự địa chỉ tăng dần là:
+
+0x72 0x6c 0x64 0x00
+
+Theo bảng mã ASCII, các byte này lần lượt tương ứng với r, l, d và ký tự kết thúc chuỗi \0. Khi truyền (char *)&i vào printf, %s đọc các byte từ địa chỉ của biến i cho đến khi gặp \0. Vì vậy, phần Wo%s in ra World.
+
+Nếu hệ thống sử dụng big-endian, cần đổi giá trị của i thành 0x726c6400 để giữ nguyên thứ tự các byte trong bộ nhớ và thu được cùng kết quả.
+
+Không cần thay đổi giá trị 57616 vì %x định dạng dựa trên giá trị của số nguyên, trong khi %s đọc lần lượt các byte trong bộ nhớ. Sự khác biệt về endianness trong ví dụ này chỉ ảnh hưởng đến phần %s.
+
+Question 6
+
+Không thể xác định chính xác giá trị được in ra sau y=.
+
+Chuỗi định dạng có hai ký hiệu %d, nhưng lời gọi hàm chỉ truyền vào một đối số nguyên là 3. Khi xử lý %d thứ hai, printf vẫn cố đọc đối số tiếp theo mặc dù đối số này không được cung cấp.
+
+Theo quy ước gọi hàm của RISC-V, địa chỉ chuỗi định dạng được truyền qua a0, giá trị 3 được truyền qua a1, còn đối số nguyên tiếp theo đáng lẽ được truyền qua a2. Do chương trình không thiết lập đối số này, printf có thể đọc phải giá trị còn sót lại tương ứng với thanh ghi a2.
+
+Đây là hành vi không xác định (undefined behavior) trong C. Vì vậy, không thể khẳng định y sẽ bằng 0 hay bất kỳ giá trị cụ thể nào khác.
