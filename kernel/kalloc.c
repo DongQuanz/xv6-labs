@@ -23,20 +23,38 @@ struct {
   struct run *freelist;
 } kmem;
 
+struct {
+  struct spinlock lock;
+  int count[PHYSTOP / PGSIZE]; // số lượng tiến trình trỏ tới từng frame trong RAM
+} refcnt;
+
+void
+incref(uint64 pa)
+{
+  if(pa >= PHYSTOP)
+    panic("incref");
+  acquire(&refcnt.lock);
+  refcnt.count[pa / PGSIZE]++; // khi có tiến trình mới chỉ vào pa thì tăng count của frame tương ứng lên 1
+  release(&refcnt.lock);
+}
+
 void
 kinit()
 {
   initlock(&kmem.lock, "kmem");
-  freerange(end, (void *)PHYSTOP);
+  initlock(&refcnt.lock, "refcnt"); // khởi tạo lock cho refcnt
+  freerange(end, (void*)PHYSTOP);
 }
 
 void
 freerange(void *pa_start, void *pa_end)
 {
   char *p;
-  p = (char *)PGROUNDUP((uint64)pa_start);
-  for (; p + PGSIZE <= (char *)pa_end; p += PGSIZE)
+  p = (char*)PGROUNDUP((uint64)pa_start);
+  for(; p + PGSIZE <= (char*)pa_end; p += PGSIZE){
+    refcnt.count[(uint64)p / PGSIZE] = 1; // đặt giá trị sẵn để kfree không báo lỗi sau khi trừ đi 1
     kfree(p);
+  }
 }
 
 // Free the page of physical memory pointed at by pa,
@@ -48,13 +66,23 @@ kfree(void *pa)
 {
   struct run *r;
 
-  if (((uint64)pa % PGSIZE) != 0 || (char *)pa < end || (uint64)pa >= PHYSTOP)
+  if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
     panic("kfree");
+
+  // Giảm refcount của frame và giải phóng nếu không còn tiến trình nào dùng
+  acquire(&refcnt.lock);
+  if(refcnt.count[(uint64)pa / PGSIZE] <= 0)
+    panic("kfree: refcount");
+  int c = --refcnt.count[(uint64)pa / PGSIZE];
+  release(&refcnt.lock);
+
+  if(c > 0)
+    return;
 
   // Fill with junk to catch dangling refs.
   memset(pa, 1, PGSIZE);
 
-  r = (struct run *)pa;
+  r = (struct run*)pa;
 
   acquire(&kmem.lock);
   r->next = kmem.freelist;
@@ -72,11 +100,15 @@ kalloc(void)
 
   acquire(&kmem.lock);
   r = kmem.freelist;
-  if (r)
+  if(r)
     kmem.freelist = r->next;
   release(&kmem.lock);
 
-  if (r)
-    memset((char *)r, 5, PGSIZE); // fill with junk
-  return (void *)r;
+  if(r){
+    memset((char*)r, 5, PGSIZE); // fill with junk
+    acquire(&refcnt.lock);
+    refcnt.count[(uint64)r / PGSIZE] = 1;
+    release(&refcnt.lock);
+  }
+  return (void*)r;
 }

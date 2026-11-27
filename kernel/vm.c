@@ -301,7 +301,7 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
   pte_t *pte;
   uint64 pa, i;
   uint flags;
-  char *mem;
+  // char *mem;
 
   for (i = 0; i < sz; i += PGSIZE) {
     if ((pte = walk(old, i, 0)) == 0)
@@ -310,14 +310,31 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
       continue; // physical page hasn't been allocated
     pa = PTE2PA(*pte);
     flags = PTE_FLAGS(*pte);
-    if ((mem = kalloc()) == 0)
-      goto err;
-    memmove(mem, (char *)pa, PGSIZE);
-    if (mappages(new, i, PGSIZE, (uint64)mem, flags) != 0) {
-      kfree(mem);
-      goto err;
+
+    // nếu PTE_W bật thì mới dùng COW
+    if (flags & PTE_W) {
+      flags = (flags & ~PTE_W) | PTE_COW;
+      *pte = PA2PTE(pa) | flags;
     }
+
+    // if ((mem = kalloc()) == 0)
+    //   goto err;
+    // memmove(mem, (char *)pa, PGSIZE);
+    // if (mappages(new, i, PGSIZE, (uint64)mem, flags) != 0) {
+    //   kfree(mem);
+    //   goto err;
+    // }
+
+    // ánh xạ pa của cha vào page table của con
+    if (mappages(new, i, PGSIZE, pa, flags) != 0)
+      goto err;
+
+    incref(pa); // tăng số tham chiếu cho frame dùng chung
   }
+
+  // xóa cache TLB của cha sau khi tắt PTE_W
+  sfence_vma();
+
   return 0;
 
 err:
@@ -351,6 +368,14 @@ copyout(pagetable_t pagetable, uint64 psz, uint64 dstva, char *src, uint64 len)
     va0 = PGROUNDDOWN(dstva);
     if (va0 >= MAXVA)
       return -1;
+
+    // Nếu trang đích đang ở chế độ COW, gọi vmfault()
+    // Tách trang vật lý mới và mở quyền PTE_W trước khi ghi dữ liệu vào
+    pte = walk(pagetable, va0, 0);
+    if (pte != 0 && (*pte & PTE_V) != 0 && (*pte & PTE_COW) != 0) {
+      if (vmfault(pagetable, psz, va0, 0) == 0)
+        return -1;
+    }
 
     pa0 = walkaddr(pagetable, va0);
     if (pa0 == 0) {
@@ -459,13 +484,42 @@ uint64
 vmfault(pagetable_t pagetable, uint64 psz, uint64 va, int read)
 {
   uint64 mem;
+  pte_t *pte;
 
   if (va >= psz)
     return 0;
   va = PGROUNDDOWN(va);
-  if (ismapped(pagetable, va)) {
-    return 0;
+
+  // Hàm cũ trả về 0 ngay nếu trang đã ánh xạ
+  // Với COW, trang đã ánh xạ nhưng thiếu quyền ghi (PTE_COW) cần được xử lý
+  // if (ismapped(pagetable, va)) {
+  //   return 0;
+  // }
+
+  // Kiểm tra xem địa chỉ ảo va đã có trong bảng trang chưa
+  pte = walk(pagetable, va, 0);
+  if (pte != 0 && (*pte & PTE_V) != 0) {
+    if (read || (*pte & PTE_COW) == 0 || (*pte & PTE_U) == 0)
+      return 0;
+
+    uint64 pa = PTE2PA(*pte);
+    mem = (uint64)kalloc();
+    if (mem == 0)
+      return 0;
+
+    // Chép nội dung từ trang dùng chung cũ sang trang mới
+    memmove((void *)mem, (void *)pa, PGSIZE);
+
+    // Gắn trang mới vào PTE: bật quyền ghi PTE_W, xóa cờ PTE_COW
+    uint flags = (PTE_FLAGS(*pte) & ~PTE_COW) | PTE_W;
+    *pte = PA2PTE(mem) | flags;
+
+    kfree((void *)pa);
+    sfence_vma();
+
+    return mem;
   }
+
   mem = (uint64)kalloc();
   if (mem == 0)
     return 0;
