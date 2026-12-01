@@ -135,11 +135,27 @@ printk(char *fmt, ...)
 }
 
 void
+backtrace(void)
+{
+  uint64 frame_pointer = r_fp();
+  uint64 stack_bottom = PGROUNDDOWN(frame_pointer);
+  uint64 stack_top = PGROUNDUP(frame_pointer);
+
+  printk("backtrace:\n");
+  while (frame_pointer > stack_bottom && frame_pointer < stack_top) {
+    uint64 return_address = *(uint64 *)(frame_pointer - 8);
+    printk("%p\n", (void *)return_address);
+    frame_pointer = *(uint64 *)(frame_pointer - 16);
+  }
+}
+
+void
 panic(char *s)
 {
   panicking = 1;
   printk("panic: ");
   printk("%s\n", s);
+  backtrace();
   panicked = 1; // freeze uart output from other CPUs
   for (;;)
     ;

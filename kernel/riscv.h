@@ -335,6 +335,14 @@ r_sp()
   return x;
 }
 
+static inline uint64
+r_fp()
+{
+  uint64 frame_pointer;
+  asm volatile("mv %0, s0" : "=r"(frame_pointer));
+  return frame_pointer;
+}
+
 // read and write tp, the thread pointer, which xv6 uses to hold
 // this core's hartid (core number), the index into cpus[].
 static inline uint64
