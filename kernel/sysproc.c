@@ -126,3 +126,15 @@ sys_sigalarm(void)
   p->alarm_ticks_passed = 0;
   return 0;
 }
+
+uint64
+sys_sigreturn(void)
+{
+  struct proc *p = myproc();
+
+  if (!p->alarm_handler_running)
+    return -1;
+  *p->trapframe = p->alarm_saved_trapframe;
+  p->alarm_handler_running = 0;
+  return p->trapframe->a0;
+}

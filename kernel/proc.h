@@ -104,4 +104,6 @@ struct proc {
   int alarm_interval;
   uint64 alarm_handler;
   int alarm_ticks_passed;
+  struct trapframe alarm_saved_trapframe;
+  int alarm_handler_running;
 };

@@ -81,6 +81,16 @@ usertrap(void)
   if (killed(p))
     kexit(-1);
 
+  if (which_dev == 2 && p->alarm_interval > 0 && !p->alarm_handler_running) {
+    p->alarm_ticks_passed++;
+    if (p->alarm_ticks_passed >= p->alarm_interval) {
+      p->alarm_ticks_passed = 0;
+      p->alarm_saved_trapframe = *p->trapframe;
+      p->trapframe->epc = p->alarm_handler;
+      p->alarm_handler_running = 1;
+    }
+  }
+
   // give up the CPU if this is a timer interrupt.
   if (which_dev == 2)
     yield();
