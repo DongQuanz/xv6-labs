@@ -1,0 +1,9 @@
+Question 1:
+- Network transmission is much slower than CPU speed, so blocking will slow down the entire system.
+- When tulip_xmit() returns, the NIC might still be reading from buffer via DMA, so calling kfree immediately might overwrite what the NIC is reading.
+- The driver uses a lazy free mechanism, which means kfree is called the next time that slot is accessed and DES0_OWN == 0 (which means NIC's job is done).
+
+Question 2:
+- The OWN bit declares who is holding the descriptor. If OWN == 1, it is occupied by the NIC. If OWN == 0, the NIC is done with its job and returned the descriptor to the driver.
+- If the handler forgets to allocate buffer and set OWN = 1, arriving packets would be dropped because NIC ran out of space to write into.
+- If the NIC runs out of descriptors to use, it will pause itself. CSR2 (Receive Poll Demand Register) is responsible for waking up the NIC when new buffers are available and CSR2 = 1.
