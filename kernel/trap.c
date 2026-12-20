@@ -200,8 +200,9 @@ devintr()
       uartintr();
     } else if (irq == VIRTIO0_IRQ) {
       virtio_disk_intr();
-    }
-    else if (irq) {
+    } else if (irq == 33) {
+      tulip_intr(); // Handle Tulip NIC interrupt
+    } else if (irq) {
       printk("unexpected interrupt irq=%d\n", irq);
     }
 

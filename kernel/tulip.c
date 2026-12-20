@@ -146,3 +146,49 @@ tulip_xmit(char *buf, int len)
 
   release(&tx_lock);
 }
+
+// Additional CSR offsets for receive handling
+#define CSR2 4   // Receive Poll Demand
+#define CSR5 10  // Status Register
+
+static int rx_idx = 0;
+
+// Handle Tulip NIC interrupts
+void
+tulip_intr(void)
+{
+  // Acknowledge interrupts by writing back the set status bits in CSR5
+  uint32 status = regs[CSR5];
+  regs[CSR5] = status;
+
+  // Process all receive descriptors returned by the NIC (OWN == 0)
+  while ((rx_ring[rx_idx].des0 & DES0_OWN) == 0) {
+    struct rx_desc *d = &rx_ring[rx_idx];
+
+    // Extract frame length from RDES0 (bits 29:16)
+    int len = (d->des0 >> 16) & 0x3fff;
+    char *buf = (char *)(uint64)d->des2;
+
+    // Pass received packet up to the network stack
+    net_rx(buf, len);
+
+    // Allocate a fresh buffer for the descriptor
+    char *new_buf = kalloc();
+    if (new_buf == 0)
+      panic("tulip_intr: kalloc failed");
+
+    // Preserve End-of-Ring flag on the last descriptor
+    uint32 er = (rx_idx == RING_SIZE - 1) ? DES1_ER : 0;
+
+    d->des2 = (uint32)(uint64)new_buf;
+    d->des1 = RX_BUF_LEN | er;
+
+    // Hand descriptor back to the NIC last
+    d->des0 = DES0_OWN;
+
+    rx_idx = (rx_idx + 1) % RING_SIZE;
+  }
+
+  // Wake up the NIC receive engine if it ran out of descriptors
+  regs[CSR2] = 1;
+}
