@@ -110,7 +110,7 @@ tulip_init(volatile uint64 *xregs)
 // tulip_xmit() should ask the tulip NIC to transmit the packet.
 // the tulip driver should kfree(buf) when it's done.
 //
-void
+int
 tulip_xmit(char *buf, int len)
 {
   acquire(&tx_lock);
@@ -121,7 +121,7 @@ tulip_xmit(char *buf, int len)
   if (d->des0 & DES0_OWN) {
     release(&tx_lock);
     kfree(buf);
-    return;
+    return -1;
   }
 
   // Free the buffer from the previous completed transmission
@@ -145,6 +145,7 @@ tulip_xmit(char *buf, int len)
   regs[CSR1] = 1;
 
   release(&tx_lock);
+  return 0;
 }
 
 // Additional CSR offsets for receive handling

@@ -175,9 +175,7 @@ sys_send(void)
     return -1;
   }
 
-  tulip_xmit(buf, total);
-
-  return 0;
+  return tulip_xmit(buf, total);
 }
 
 void
