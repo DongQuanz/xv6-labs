@@ -15,8 +15,10 @@
 
 // CSR register offsets from CSR0
 #define CSR1 2   // Transmit Poll Demand
+#define CSR2 4   // Receive Poll Demand
 #define CSR3 6   // Receive List Base Address
 #define CSR4 8   // Transmit List Base Address
+#define CSR5 10  // Status Register
 #define CSR6 12  // Operation Mode
 #define CSR7 14  // Interrupt Enable
 
@@ -61,6 +63,7 @@ static struct tx_desc tx_ring[RING_SIZE];
 static struct rx_desc rx_ring[RING_SIZE];
 static struct spinlock tx_lock;
 static int tx_idx = 0;
+static int rx_idx = 0;
 
 //
 // called by pci_init().
@@ -147,12 +150,6 @@ tulip_xmit(char *buf, int len)
   release(&tx_lock);
   return 0;
 }
-
-// Additional CSR offsets for receive handling
-#define CSR2 4   // Receive Poll Demand
-#define CSR5 10  // Status Register
-
-static int rx_idx = 0;
 
 // Handle Tulip NIC interrupts
 void
