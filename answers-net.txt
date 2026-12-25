@@ -7,3 +7,8 @@ Question 2:
 - The OWN bit declares who is holding the descriptor. If OWN == 1, it is occupied by the NIC. If OWN == 0, the NIC is done with its job and returned the descriptor to the driver.
 - If the handler forgets to allocate buffer and set OWN = 1, arriving packets would be dropped because NIC ran out of space to write into.
 - If the NIC runs out of descriptors to use, it will pause itself. CSR2 (Receive Poll Demand Register) is responsible for waking up the NIC when new buffers are available and CSR2 = 1.
+
+Question 3:
+- Each queued packet holds one physical page from kalloc(). Without a limit, a sender that floods a port whose program never calls recv() (or reads slowly) would make the kernel keep allocating pages until memory runs out, and then the NIC driver, other processes and the kernel itself could no longer get memory (a denial of service).
+- With the limit, ip_rx() checks the queue of the destination port only. When that port already has 16 packets, the new packet is freed right away and nothing else changes.
+- The limit is per port so that one busy or flooded port cannot take the space of other ports. If the queues were shared, a burst to one port (like port 2008 in ping3) would make packets for other ports (like 2009) get dropped too, so a program could stop receiving because of traffic that is not meant for it.
