@@ -39,7 +39,8 @@
 #define TDES1_FS (1 << 29)  // First Segment
 #define TDES1_LS (1 << 30)  // Last Segment
 
-#define RING_SIZE  4
+#define TX_RING_SIZE 4
+#define RX_RING_SIZE 16
 #define RX_BUF_LEN 1020
 
 // Transmit descriptor (TDES0-TDES3)
@@ -59,8 +60,8 @@ struct rx_desc {
 };
 
 static volatile uint32 *regs;
-static struct tx_desc tx_ring[RING_SIZE];
-static struct rx_desc rx_ring[RING_SIZE];
+static struct tx_desc tx_ring[TX_RING_SIZE];
+static struct rx_desc rx_ring[RX_RING_SIZE];
 static struct spinlock tx_lock;
 static int tx_idx = 0;
 static int rx_idx = 0;
@@ -76,23 +77,24 @@ tulip_init(volatile uint64 *xregs)
   regs = (volatile uint32 *)xregs;
   initlock(&tx_lock, "tulip_tx");
 
-  // Initialize RX and TX rings (4 entries each)
-  for (int i = 0; i < RING_SIZE; i++) {
-    // RX descriptor setup
+  // RX descriptor setup
+  for (int i = 0; i < RX_RING_SIZE; i++) {
     void *buf = kalloc();
     if (buf == 0)
       panic("tulip_init: kalloc");
 
     rx_ring[i].des2 = (uint32)(uint64)buf;
     rx_ring[i].des1 = RX_BUF_LEN;
-    if (i == RING_SIZE - 1)
+    if (i == RX_RING_SIZE - 1)
       rx_ring[i].des1 |= DES1_ER;
     rx_ring[i].des3 = 0;
     rx_ring[i].des0 = DES0_OWN;
+  }
 
-    // TX descriptor setup
+  // TX descriptor setup
+  for (int i = 0; i < TX_RING_SIZE; i++) {
     tx_ring[i].des0 = 0;
-    tx_ring[i].des1 = (i == RING_SIZE - 1) ? DES1_ER : 0;
+    tx_ring[i].des1 = (i == TX_RING_SIZE - 1) ? DES1_ER : 0;
     tx_ring[i].des2 = 0;
     tx_ring[i].des3 = 0;
   }
@@ -133,7 +135,7 @@ tulip_xmit(char *buf, int len)
   }
 
   // Preserve End-of-Ring flag on the last descriptor
-  uint32 er = (tx_idx == RING_SIZE - 1) ? DES1_ER : 0;
+  uint32 er = (tx_idx == TX_RING_SIZE - 1) ? DES1_ER : 0;
 
   // Populate descriptor (buffer address, length, first and last segment)
   d->des2 = (uint32)(uint64)buf;
@@ -142,7 +144,7 @@ tulip_xmit(char *buf, int len)
   // Hand descriptor over to the NIC last
   d->des0 = DES0_OWN;
 
-  tx_idx = (tx_idx + 1) % RING_SIZE;
+  tx_idx = (tx_idx + 1) % TX_RING_SIZE;
 
   // Trigger the NIC to poll the transmit ring
   regs[CSR1] = 1;
@@ -176,7 +178,7 @@ tulip_intr(void)
       panic("tulip_intr: kalloc failed");
 
     // Preserve End-of-Ring flag on the last descriptor
-    uint32 er = (rx_idx == RING_SIZE - 1) ? DES1_ER : 0;
+    uint32 er = (rx_idx == RX_RING_SIZE - 1) ? DES1_ER : 0;
 
     d->des2 = (uint32)(uint64)new_buf;
     d->des1 = RX_BUF_LEN | er;
@@ -184,7 +186,7 @@ tulip_intr(void)
     // Hand descriptor back to the NIC last
     d->des0 = DES0_OWN;
 
-    rx_idx = (rx_idx + 1) % RING_SIZE;
+    rx_idx = (rx_idx + 1) % RX_RING_SIZE;
   }
 
   // Wake up the NIC receive engine if it ran out of descriptors
