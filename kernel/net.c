@@ -141,10 +141,53 @@ sys_unbind(void)
 uint64
 sys_recv(void)
 {
-  //
-  // Your code here.
-  //
-  return -1;
+  struct proc *pr = myproc();
+  int dport;
+  uint64 srcaddr;
+  uint64 sportaddr;
+  uint64 bufaddr;
+  int maxlen;
+
+  argint(0, &dport);
+  argaddr(1, &srcaddr);
+  argaddr(2, &sportaddr);
+  argaddr(3, &bufaddr);
+  argint(4, &maxlen);
+
+  acquire(&netlock);
+  struct port *p = find_port(dport);
+  while (p != 0 && p->count == 0 && !killed(pr)) {
+    // register on the channel before releasing netlock so a wakeup is not lost
+    sleep_prepare(p);
+    release(&netlock);
+    sleep();
+    acquire(&netlock);
+    p = find_port(dport);
+  }
+
+  if (p == 0 || p->count == 0) {
+    release(&netlock);
+    return -1;
+  }
+
+  struct packet pkt = p->queue[p->head];
+  p->head = (p->head + 1) % QUEUE_SIZE;
+  p->count--;
+  release(&netlock);
+
+  int n = pkt.len;
+  if (n > maxlen)
+    n = maxlen;
+  if (n < 0)
+    n = 0;
+
+  char *payload = pkt.buf + sizeof(struct eth) + sizeof(struct ip) + sizeof(struct udp);
+  int ok = copyout(pr->pagetable, pr->sz, srcaddr, (char *)&pkt.src, sizeof(pkt.src)) >= 0 &&
+           copyout(pr->pagetable, pr->sz, sportaddr, (char *)&pkt.sport, sizeof(pkt.sport)) >= 0 &&
+           copyout(pr->pagetable, pr->sz, bufaddr, payload, n) >= 0;
+  kfree(pkt.buf);
+
+  return ok ? n : -1;
 }
 
 // This code is lifted from FreeBSD's ping.c, and is copyright by the Regents
