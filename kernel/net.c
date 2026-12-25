@@ -18,12 +18,43 @@ static uint32 local_ip = MAKE_IP_ADDR(10, 0, 2, 15);
 // qemu host's ethernet address.
 static uint8 host_mac[ETHADDR_LEN] = { 0x52, 0x55, 0x0a, 0x00, 0x02, 0x02 };
 
+#define NPORT      16
+#define QUEUE_SIZE 16
+
+struct packet {
+  char *buf;
+  uint32 src;
+  uint16 sport;
+  int len;
+};
+
+struct port {
+  int used;
+  uint16 num;
+  struct packet queue[QUEUE_SIZE];
+  int head;
+  int count;
+};
+
+// netlock protects ports[], used by syscalls and by ip_rx() in interrupts
 static struct spinlock netlock;
+static struct port ports[NPORT];
 
 void
 netinit(void)
 {
   initlock(&netlock, "netlock");
+}
+
+// caller must hold netlock
+static struct port *
+find_port(int num)
+{
+  for (int i = 0; i < NPORT; i++) {
+    if (ports[i].used && ports[i].num == num)
+      return &ports[i];
+  }
+  return 0;
 }
 
 
@@ -35,10 +66,29 @@ netinit(void)
 uint64
 sys_bind(void)
 {
-  //
-  // Your code here.
-  //
+  int num;
+  argint(0, &num);
+  if (num < 0 || num > 0xffff)
+    return -1;
 
+  acquire(&netlock);
+  if (find_port(num)) {
+    release(&netlock);
+    return -1;
+  }
+
+  for (int i = 0; i < NPORT; i++) {
+    if (!ports[i].used) {
+      ports[i].used = 1;
+      ports[i].num = num;
+      ports[i].head = 0;
+      ports[i].count = 0;
+      release(&netlock);
+      return 0;
+    }
+  }
+
+  release(&netlock);
   return -1;
 }
 
@@ -50,10 +100,26 @@ sys_bind(void)
 uint64
 sys_unbind(void)
 {
-  //
-  // Your code here.
-  //
+  int num;
+  argint(0, &num);
 
+  acquire(&netlock);
+  struct port *p = find_port(num);
+  if (p == 0) {
+    release(&netlock);
+    return -1;
+  }
+
+  while (p->count > 0) {
+    kfree(p->queue[p->head].buf);
+    p->head = (p->head + 1) % QUEUE_SIZE;
+    p->count--;
+  }
+  p->used = 0;
+
+  // wake any recv() sleeping on this port so it sees the port is gone
+  wakeup(p);
+  release(&netlock);
   return 0;
 }
 
